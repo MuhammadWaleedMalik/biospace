@@ -1,46 +1,30 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
-interface AuthContextType {
-    isAuthenticated: boolean;
-    login: (email: string, pass: string) => boolean;
-    logout: () => void;
+type AdminState = {isAuthenticated: boolean; logout: () => void};
+const AuthContext = createContext<AdminState | undefined>(undefined);
+
+export function AuthProvider({children}: {children: ReactNode}) {
+  const [isAuthenticated, setAuthenticated] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    fetch('/api/site/session').then(response => response.json())
+      .then(data => { if (current) setAuthenticated(data.user?.role === 'admin'); })
+      .catch(() => { if (current) setAuthenticated(false); });
+    return () => { current = false; };
+  }, []);
+
+  async function logout() {
+    const result = await fetch('/api/site/logout',{method:'POST'});
+    if (result.ok) setAuthenticated(false);
+  }
+
+  if (isAuthenticated === null) return <p>Checking session…</p>;
+  return <AuthContext.Provider value={{isAuthenticated,logout}}>{children}</AuthContext.Provider>;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-        return localStorage.getItem('isAdminAuthenticated') === 'true';
-    });
-
-    const login = (email: string, pass: string) => {
-        const adminEmail = import.meta.env.VITE_ADMIN_EMAIL;
-        const adminPass = import.meta.env.VITE_ADMIN_PASSWORD;
-
-        if (email === adminEmail && pass === adminPass) {
-            setIsAuthenticated(true);
-            localStorage.setItem('isAdminAuthenticated', 'true');
-            return true;
-        }
-        return false;
-    };
-
-    const logout = () => {
-        setIsAuthenticated(false);
-        localStorage.removeItem('isAdminAuthenticated');
-    };
-
-    return (
-        <AuthContext.Provider value={{ isAuthenticated, login, logout }}>
-            {children}
-        </AuthContext.Provider>
-    );
-};
-
-export const useAuth = () => {
-    const context = useContext(AuthContext);
-    if (context === undefined) {
-        throw new Error('useAuth must be used within an AuthProvider');
-    }
-    return context;
-};
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used inside AuthProvider');
+  return context;
+}
